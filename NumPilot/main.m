@@ -32,19 +32,19 @@ static void sendMouse(CGEventType t, CGPoint p, int count) {
     CGEventPost(kCGHIDEventTap, e);
     CFRelease(e);
 }
-static const double doubleTapSeconds = 0.4;
+static const double doubleTapSeconds = 0.25;
 static const int normalScrollStep = 2, fastScrollStep = 8;
 static double numDown = -1, firstDown = -1;
 static BOOL fastScroll;
 static int scrollTapKey;
-static double scrollDown = -1, scrollUp = -1;
+static double scrollDown = -1, scrollFirstDown = -1;
 static void cancelNumLock(void) {
     numDown = firstDown = -1;
 }
 static void cancelScrollTap(void) {
     fastScroll = NO;
     scrollTapKey = 0;
-    scrollDown = scrollUp = -1;
+    scrollDown = scrollFirstDown = -1;
 }
 static BOOL isPlusMinus(int k) {
     return k == kVK_ANSI_KeypadMinus || k == kVK_ANSI_KeypadPlus;
@@ -53,23 +53,24 @@ static void scrollTap(int k, BOOL down, double time) {
     if (!isPlusMinus(k)) {
         if (down) {
             scrollTapKey = 0;
-            scrollDown = scrollUp = -1;
+            scrollDown = scrollFirstDown = -1;
         }
         return;
     }
     if (down) {
-        fastScroll = (scrollTapKey == k && scrollUp >= 0 && time - scrollUp <= doubleTapSeconds);
+        fastScroll = (scrollTapKey == k && scrollFirstDown >= 0 &&
+                      time - scrollFirstDown <= doubleTapSeconds);
         scrollTapKey = k;
         scrollDown = time;
-        scrollUp = -1;
+        scrollFirstDown = -1;
     } else {
         if (!held[kVK_ANSI_KeypadMinus] && !held[kVK_ANSI_KeypadPlus])
             fastScroll = NO;
         if (scrollTapKey == k && scrollDown >= 0 && time - scrollDown <= doubleTapSeconds)
-            scrollUp = time;
+            scrollFirstDown = scrollDown;
         else {
             scrollTapKey = 0;
-            scrollUp = -1;
+            scrollFirstDown = -1;
         }
         scrollDown = -1;
     }
@@ -132,28 +133,17 @@ static BOOL axFrame(AXUIElementRef el, CGRect *out) {
     *out = CGRectMake(p.x, p.y, s.width, s.height);
     return YES;
 }
-static void postCmdOptKey(pid_t pid, CGKeyCode key) {
+static void postShortcutToPid(pid_t pid, CGKeyCode key, CGEventFlags mods) {
     CGEventSourceRef src = CGEventSourceCreate(kCGEventSourceStatePrivate);
-    CGEventFlags both = kCGEventFlagMaskCommand | kCGEventFlagMaskAlternate;
-    CGEventRef optDown = CGEventCreateKeyboardEvent(src, kVK_Option, true);
+    CGEventFlags keep =
+        kCGEventFlagMaskNumericPad | kCGEventFlagMaskSecondaryFn | kCGEventFlagMaskNonCoalesced;
     CGEventRef d = CGEventCreateKeyboardEvent(src, key, true);
     CGEventRef u = CGEventCreateKeyboardEvent(src, key, false);
-    CGEventRef optUp = CGEventCreateKeyboardEvent(src, kVK_Option, false);
-    if (optDown) {
-        CGEventSetFlags(optDown, both);
-        CGEventPostToPid(pid, optDown);
-        CFRelease(optDown);
-    }
     if (d && u) {
-        CGEventSetFlags(d, both);
-        CGEventSetFlags(u, both);
+        CGEventSetFlags(d, (CGEventGetFlags(d) & keep) | mods);
+        CGEventSetFlags(u, (CGEventGetFlags(u) & keep) | mods);
         CGEventPostToPid(pid, d);
         CGEventPostToPid(pid, u);
-    }
-    if (optUp) {
-        CGEventSetFlags(optUp, kCGEventFlagMaskCommand);
-        CGEventPostToPid(pid, optUp);
-        CFRelease(optUp);
     }
     if (d)
         CFRelease(d);
@@ -162,50 +152,55 @@ static void postCmdOptKey(pid_t pid, CGKeyCode key) {
     if (src)
         CFRelease(src);
 }
-static BOOL isRailTickLabel(NSString *s) {
-    if (s.length < 4)
-        return NO;
-    if ([s rangeOfString:@":"].location == NSNotFound && [s rangeOfString:@"："].location == NSNotFound)
-        return NO;
-    return [s rangeOfCharacterFromSet:[NSCharacterSet decimalDigitCharacterSet]].location != NSNotFound;
+static BOOL hasDigit(NSString *s) {
+    return s.length > 0 &&
+           [s rangeOfCharacterFromSet:[NSCharacterSet decimalDigitCharacterSet]].location != NSNotFound;
 }
-static NSArray *findPromptRailTicks(AXUIElementRef root, int depth, int *budget) {
-    if (!root || depth > 18 || (*budget)-- <= 0)
-        return nil;
+static BOOL isToolbarRailTickLabel(NSString *s) {
+    if (s.length < 4 || !hasDigit(s))
+        return NO;
+    return [s rangeOfString:@":"].location != NSNotFound ||
+           [s rangeOfString:@"："].location != NSNotFound;
+}
+static BOOL isNavRailTickLabel(NSString *s) {
+    if (s.length < 5 || !hasDigit(s))
+        return NO;
+    NSString *low = [s lowercaseString];
+    return [low containsString:@"jump to user message"] || [s containsString:@"跳转到用户消息"] ||
+           [s containsString:@"跳至使用者訊息"];
+}
+static void collectPromptRailTicks(AXUIElementRef root, int depth, int *budget, BOOL inToolbar,
+                                   NSMutableArray *toolbarTicks, NSMutableArray *navTicks) {
+    if (!root || depth > 22 || (*budget)-- <= 0)
+        return;
     NSString *role = axStr(root, kAXRoleAttribute);
-    NSArray *children = axArr(root, kAXChildrenAttribute);
-    if ([role isEqualToString:(__bridge NSString *)kAXToolbarRole] && children.count > 0) {
-        NSMutableArray *ticks = [NSMutableArray array];
-        for (id child in children) {
-            AXUIElementRef c = (__bridge AXUIElementRef)child;
-            if (![axStr(c, kAXRoleAttribute) isEqualToString:(__bridge NSString *)kAXButtonRole])
-                continue;
-            NSArray *cls = axArr(c, CFSTR("AXDOMClassList"));
-            if ([cls containsObject:@"sr-only"])
-                continue;
-            CGRect r;
-            if (axFrame(c, &r) && (r.size.height < 2 || r.size.width < 2))
-                continue;
-            NSString *desc = axStr(c, kAXDescriptionAttribute) ?: axStr(c, kAXTitleAttribute);
-            if (isRailTickLabel(desc))
-                [ticks addObject:child];
-        }
-        if (ticks.count > 0)
-            return ticks;
+    if ([role isEqualToString:(__bridge NSString *)kAXButtonRole]) {
+        NSArray *cls = axArr(root, CFSTR("AXDOMClassList"));
+        if ([cls containsObject:@"sr-only"])
+            return;
+        CGRect r;
+        if (axFrame(root, &r) && (r.size.height < 2 || r.size.width < 2))
+            return;
+        NSString *desc = axStr(root, kAXDescriptionAttribute) ?: axStr(root, kAXTitleAttribute);
+        if (isNavRailTickLabel(desc))
+            [navTicks addObject:(__bridge id)root];
+        else if (inToolbar && isToolbarRailTickLabel(desc))
+            [toolbarTicks addObject:(__bridge id)root];
+        return;
     }
-    for (id child in children) {
-        NSArray *found = findPromptRailTicks((__bridge AXUIElementRef)child, depth + 1, budget);
-        if (found.count > 0)
-            return found;
-    }
-    return nil;
+    BOOL nextInToolbar = inToolbar || [role isEqualToString:(__bridge NSString *)kAXToolbarRole];
+    for (id child in axArr(root, kAXChildrenAttribute))
+        collectPromptRailTicks((__bridge AXUIElementRef)child, depth + 1, budget, nextInToolbar,
+                               toolbarTicks, navTicks);
 }
 static pid_t railPid, lastAxPid;
 static NSInteger railCount, railIdx;
 static double railTime, lastAxTime, stuckAnchorY = -1;
 static BOOL jumpViaPromptRail(AXUIElementRef win, pid_t pid, int dir) {
-    int budget = 2000;
-    NSArray *ticks = findPromptRailTicks(win, 0, &budget);
+    int budget = 2500;
+    NSMutableArray *toolbarTicks = [NSMutableArray array], *navTicks = [NSMutableArray array];
+    collectPromptRailTicks(win, 0, &budget, NO, toolbarTicks, navTicks);
+    NSArray *ticks = navTicks.count ? navTicks : toolbarTicks;
     if (!ticks.count)
         return NO;
     NSInteger active = -1;
@@ -360,31 +355,44 @@ static void scanMessages(AXUIElementRef el, int depth, int *budget, CGRect areaR
         scanMessages((__bridge AXUIElementRef)child, depth + 1, budget, areaRect, composerTop,
                      semantic, geo, xMins, xMaxs);
 }
-static void jumpPromptAttempt(int dir, BOOL canRetry) {
+static void jumpPromptAttempt(int dir, int retriesLeft) {
     NSRunningApplication *front = NSWorkspace.sharedWorkspace.frontmostApplication;
     if (!front)
         return;
     pid_t pid = front.processIdentifier;
     NSString *bundle = front.bundleIdentifier ?: @"";
     if ([bundle isEqualToString:@"com.google.antigravity"]) {
-        postCmdOptKey(pid, dir < 0 ? kVK_ANSI_LeftBracket : kVK_ANSI_RightBracket);
+        postShortcutToPid(pid, dir < 0 ? kVK_ANSI_LeftBracket : kVK_ANSI_RightBracket,
+                          kCGEventFlagMaskCommand | kCGEventFlagMaskAlternate);
         return;
     }
+    BOOL isCodex = [bundle isEqualToString:@"com.openai.codex"];
     AXUIElementRef app = AXUIElementCreateApplication(pid);
-    if (!app)
+    if (!app) {
+        if (isCodex)
+            postShortcutToPid(pid, dir < 0 ? kVK_UpArrow : kVK_DownArrow, kCGEventFlagMaskAlternate);
         return;
+    }
     AXUIElementSetAttributeValue(app, CFSTR("AXManualAccessibility"), kCFBooleanTrue);
+    AXUIElementSetAttributeValue(app, CFSTR("AXEnhancedUserInterface"), kCFBooleanTrue);
     id winObj = axAttr(app, kAXFocusedWindowAttribute);
     if (!winObj) {
         NSArray *wins = axArr(app, kAXWindowsAttribute);
         winObj = wins.firstObject;
     }
     CFRelease(app);
-    if (!winObj)
+    if (!winObj) {
+        if (isCodex)
+            postShortcutToPid(pid, dir < 0 ? kVK_UpArrow : kVK_DownArrow, kCGEventFlagMaskAlternate);
         return;
+    }
     AXUIElementRef win = (__bridge AXUIElementRef)winObj;
     if (jumpViaPromptRail(win, pid, dir))
         return;
+    if (isCodex) {
+        postShortcutToPid(pid, dir < 0 ? kVK_UpArrow : kVK_DownArrow, kCGEventFlagMaskAlternate);
+        return;
+    }
     CGRect winRect = CGRectZero;
     axFrame(win, &winRect);
     NSMutableArray *webs = [NSMutableArray array], *scrolls = [NSMutableArray array];
@@ -392,10 +400,10 @@ static void jumpPromptAttempt(int dir, BOOL canRetry) {
     collectChatAreas(win, 0, &areaBudget, webs, scrolls);
     NSArray *candidates = webs.count ? webs : scrolls;
     if (!candidates.count) {
-        if (canRetry)
+        if (retriesLeft > 0)
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(60 * NSEC_PER_MSEC)),
                            dispatch_get_main_queue(), ^{
-                             jumpPromptAttempt(dir, NO);
+                             jumpPromptAttempt(dir, retriesLeft - 1);
                            });
         return;
     }
@@ -441,10 +449,10 @@ static void jumpPromptAttempt(int dir, BOOL canRetry) {
         }
     }
     if (!raw.count) {
-        if (canRetry)
+        if (retriesLeft > 0)
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(60 * NSEC_PER_MSEC)),
                            dispatch_get_main_queue(), ^{
-                             jumpPromptAttempt(dir, NO);
+                             jumpPromptAttempt(dir, retriesLeft - 1);
                            });
         return;
     }
@@ -517,7 +525,7 @@ static void jumpPromptAttempt(int dir, BOOL canRetry) {
     }
 }
 static void jumpPrompt(int dir) {
-    jumpPromptAttempt(dir, YES);
+    jumpPromptAttempt(dir, 3);
 }
 static void tick(void) {
     if (!enabled)
@@ -577,7 +585,7 @@ static BOOL handleWithFlags(int k, BOOL down, BOOL repeat, BOOL cmd) {
         cancelNumLock();
         if (!isPlusMinus(k) || cmd) {
             scrollTapKey = 0;
-            scrollDown = scrollUp = -1;
+            scrollDown = scrollFirstDown = -1;
         }
     }
     if (!enabled)
@@ -742,18 +750,24 @@ int main(int argc, char **argv) {
             held[78] = YES;
             scrollTap(78, YES, 10.0);
             held[78] = NO;
-            scrollTap(78, NO, 10.6);
+            scrollTap(78, NO, 10.3);
+            held[78] = YES;
+            scrollTap(78, YES, 10.35);
+            assert(scrollLines() == 2);
+            held[78] = NO;
+            scrollTap(78, NO, 10.4);
+            // Second press at 0.30s (> 0.25s) stays normal speed.
             held[78] = YES;
             scrollTap(78, YES, 10.7);
             assert(scrollLines() == 2);
             held[78] = NO;
-            scrollTap(78, NO, 10.8);
-            // Slow second press (> 0.4s) stays normal speed.
+            scrollTap(78, NO, 10.75);
+            // Second press within 0.25s (10.7 -> 10.9 = 0.20s) enters fast scroll.
             held[78] = YES;
-            scrollTap(78, YES, 11.4);
-            assert(scrollLines() == 2);
+            scrollTap(78, YES, 10.9);
+            assert(scrollLines() == 8);
             held[78] = NO;
-            scrollTap(78, NO, 11.5);
+            scrollTap(78, NO, 10.95);
             // '+' single vs double press downward scroll.
             handle(69, YES, NO);
             assert(scrollLines() == -2 && testEvents == 8);
@@ -769,11 +783,15 @@ int main(int argc, char **argv) {
             assert(handleWithFlags(78, NO, NO, YES) && scrollLines() == 0);
             assert(handleWithFlags(69, YES, NO, YES) && testJumps == 0 && scrollLines() == 0);
             assert(handleWithFlags(69, NO, NO, YES) && scrollLines() == 0);
+            // Num Lock double-tap now also requires <= 0.25s (0.30s gap does not toggle).
             numLock(YES, NO, 5.0);
-            numLock(NO, NO, 5.1);
+            numLock(NO, NO, 5.05);
             assert(enabled);
-            numLock(YES, NO, 5.3);
+            numLock(YES, NO, 5.35);
             numLock(NO, NO, 5.4);
+            assert(enabled);
+            numLock(YES, NO, 5.55);
+            numLock(NO, NO, 5.6);
             assert(!enabled);
             puts("key routing passed");
             return 0;
