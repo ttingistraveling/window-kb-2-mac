@@ -1,5 +1,5 @@
 SDKROOT ?= $(shell xcrun --sdk macosx --show-sdk-path)
-APPS := ExternalCtrlTap KeypadMouse
+APPS := ExternalCtrlTap NumPilot
 .PHONY: all test run $(APPS)
 all: $(APPS)
 
@@ -19,4 +19,4 @@ test: all
 	python3 scripts/test_mapping.py
 run:
 	open build/ExternalCtrlTap.app
-	open build/KeypadMouse.app
+	open build/NumPilot.app

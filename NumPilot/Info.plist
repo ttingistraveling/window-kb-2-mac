@@ -3,11 +3,11 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleExecutable</key>
-	<string>KeypadMouse</string>
+	<string>NumPilot</string>
 	<key>CFBundleIdentifier</key>
-	<string>io.github.ttingistraveling.KeypadMouse</string>
+	<string>io.github.ttingistraveling.NumPilot</string>
 	<key>CFBundleName</key>
-	<string>KeypadMouse</string>
+	<string>NumPilot</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleVersion</key>

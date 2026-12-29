@@ -3,7 +3,7 @@
 set -eu
 root=${0:A:h:h}
 dir="$HOME/Library/LaunchAgents"
-for app in ExternalCtrlTap KeypadMouse; do
+for app in ExternalCtrlTap NumPilot; do
     label="io.github.ttingistraveling.$app"
     file="$dir/$label.plist"
     case "${1:-}" in
