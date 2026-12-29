@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleExecutable</key>
+	<string>KeypadMouse</string>
+	<key>CFBundleIdentifier</key>
+	<string>io.github.ttingistraveling.KeypadMouse</string>
+	<key>CFBundleName</key>
+	<string>KeypadMouse</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSAccessibilityUsageDescription</key>
+	<string>将数字小键盘按键转换为指针移动、点击和滚动。不保存键入内容。</string>
+</dict>
+</plist>

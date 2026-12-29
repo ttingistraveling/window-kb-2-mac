@@ -1,0 +1,8 @@
+{
+  "UserKeyMapping": [
+    {"HIDKeyboardModifierMappingSrc": 30064771299, "HIDKeyboardModifierMappingDst": 30064771298},
+    {"HIDKeyboardModifierMappingSrc": 30064771298, "HIDKeyboardModifierMappingDst": 30064771299},
+    {"HIDKeyboardModifierMappingSrc": 30064771302, "HIDKeyboardModifierMappingDst": 30064771303},
+    {"HIDKeyboardModifierMappingSrc": 30064771300, "HIDKeyboardModifierMappingDst": 30064771302}
+  ]
+}

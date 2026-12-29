@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleExecutable</key>
+	<string>ExternalCtrlTap</string>
+	<key>CFBundleIdentifier</key>
+	<string>io.github.ttingistraveling.ExternalCtrlTap</string>
+	<key>CFBundleName</key>
+	<string>ExternalCtrlTap</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSInputMonitoringUsageDescription</key>
+	<string>识别 USB 外接键盘左 Control 的单独轻按，在 ABC 和简体拼音之间切换。不记录输入内容。</string>
+</dict>
+</plist>
