@@ -17,6 +17,7 @@ test: all
 	done
 	/bin/zsh -n scripts/modifiers.zsh
 	python3 scripts/test_mapping.py
+	python3 -B scripts/test_modifiers.py
 run:
 	open build/ExternalCtrlTap.app
 	open build/NumPilot.app

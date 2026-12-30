@@ -23,7 +23,7 @@
 
 ## 安装和运行
 
-在 macOS 上使用 Xcode Command Line Tools 和 Python 3（用于测试映射）。缺少开发工具时先运行 `xcode-select --install`。
+在 macOS 上使用 Xcode Command Line Tools 和 Python 3（用于检查和管理映射）。缺少开发工具时先运行 `xcode-select --install`。
 
 ```sh
 git clone https://github.com/ttingistraveling/window-kb-2-mac.git
@@ -44,9 +44,21 @@ make run
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 功能 | Control | 原硬件功能 | ⌥ | ⌘ | 空格 | ⌘ | ⌥ |
 
-默认匹配 USB VID `0x1C4F`、PID `0x0063`（十进制 7247 和 99）。其他键盘请先用 `hidutil list` 查找型号，修改 `scripts/modifiers.zsh` 和 `ExternalCtrlTap/main.m` 的 VendorID、ProductID，再重新编译。相同型号的多把键盘会一起生效。
+默认匹配 USB VID `0x1C4F`、PID `0x0063`（十进制 7247 和 99）。其他键盘请先用 `hidutil list` 查找型号，修改 `scripts/modifiers.zsh` 和 `ExternalCtrlTap/main.m` 的 VendorID、ProductID，再重新编译。ExternalCtrlTap 会匹配同型号的多把键盘。修饰键脚本要求只连接一把目标键盘。
 
-先运行 `scripts/modifiers.zsh show` 查看当前映射。**apply 会替换匹配设备的 UserKeyMapping**，已有自定义映射时请先备份。确认后运行 `scripts/modifiers.zsh apply`。重连或重启后可能需重新应用。`scripts/modifiers.zsh clear` 会清空该设备的 UserKeyMapping，不能自动恢复此前的自定义值。
+### Alt + Tab 无法切换应用时
+
+先运行 `scripts/modifiers.zsh doctor`。它只读取当前 USB 键盘上生效的系统修饰键和临时映射。两层都交换 Alt 和 Win 时，第二次交换会抵消第一次，左 Alt + Tab 最终可能变成 Option + Tab。
+
+| 诊断结果 | 操作 |
+| --- | --- |
+| 只有一层与项目一致 | 保持现状。再次执行 `apply` 会跳过写入。 |
+| 两层都与项目一致 | 运行 `scripts/modifiers.zsh clear` 清除临时层，保留系统设置。 |
+| 两层都为空 | 运行 `scripts/modifiers.zsh apply` 应用临时映射。重连或重启后先重新诊断。 |
+| 存在不同映射 | 脚本会停止写入。检查系统设置里的修饰键和 `scripts/modifiers.zsh show` 输出，先备份自定义配置。 |
+| 设备数量或映射信息无法确认 | 检查连接、设备型号和系统是否支持 `hidutil list --ndjson` 及 `hidutil dump services -f xml`。 |
+
+`show` 只显示临时层（UserKeyMapping）。`doctor` 同时检查系统层（HIDKeyboardModifierMappingPairs）。脚本不修改系统长期设置。仅当临时层完整匹配项目配置且系统层无冲突时，`clear` 才会清除临时映射。修改后再运行 `doctor`，用左 Alt + Tab 和右 Alt + Tab 分别验证应用切换。
 
 ## 隐私、验证与退出
 
