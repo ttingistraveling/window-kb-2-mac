@@ -27,6 +27,7 @@ def pairs(entries, prefix=""):
 
 
 EXPECTED = pairs(TARGET[USER], "HIDKeyboardModifierMapping")
+ROW = set(range(0x70000003A, 0x700000046))
 
 
 def snapshot(match):
@@ -63,7 +64,12 @@ def run(match, command):
     if command not in ("doctor", "apply", "clear"):
         raise ValueError("用法：modifiers.zsh [doctor|show|apply|clear]")
     before = snapshot(match)
-    registry, location, system, user = before
+    registry, location, system, current = before
+    # Keep the F1–F12 row separate even when clearing duplicate modifiers.
+    functions = {k: v for k, v in current.items() if k in ROW}
+    user = {k: v for k, v in current.items() if k not in ROW}
+    if functions:
+        print(f"保留 {len(functions)} 个独立的功能键映射。")
     print(f"USB 键盘 {registry:#x}　系统修饰键：{describe(system)}　临时映射：{describe(user)}")
     if (user and user != EXPECTED) or (system and system != EXPECTED):
         print("映射冲突，已保留原配置。请先检查系统修饰键和 show 输出。")
@@ -72,7 +78,6 @@ def run(match, command):
         if not user:
             print("没有需要清除的临时映射。")
             return 0
-        payload = {USER: []}
         wanted = {}
     elif system and user:
         print("重复映射可能抵消 Alt 和 Win 的交换。请用 clear 清除临时层。")
@@ -84,16 +89,18 @@ def run(match, command):
         print("尚未映射。可运行 scripts/modifiers.zsh apply。")
         return 0
     else:
-        payload = TARGET
         wanted = EXPECTED
 
+    wanted = {**wanted, **functions}
+    payload = {USER: [{"HIDKeyboardModifierMappingSrc": k, "HIDKeyboardModifierMappingDst": v}
+                      for k, v in wanted.items()]}
     scoped = dict(match, LocationID=location)
     if snapshot(scoped) != before:
         raise ValueError("写入前设备或映射已变化，已停止")
     hid("property", "--matching", json.dumps(scoped), "--set", json.dumps(payload))
     if snapshot(scoped) != (registry, location, system, wanted):
         raise ValueError("写入后状态与预期不符，请再次运行 doctor")
-    print("临时映射已应用并验证。" if wanted else "临时映射已清除，已核对系统层。")
+    print("临时映射已应用并验证。" if command == "apply" else "临时修饰键映射已清除，已核对系统层。")
     return 0
 
 

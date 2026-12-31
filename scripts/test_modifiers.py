@@ -39,7 +39,10 @@ class GuardTests(unittest.TestCase):
         data = json.loads(args[4])
         self.writes.append(data)
         if not self.ignore_write:
-            self.layers[m.USER] = GOAL if data[m.USER] else []
+            self.layers[m.USER] = [
+                {"Src": k, "Dst": v} for k, v in
+                m.pairs(data[m.USER], "HIDKeyboardModifierMapping").items()
+            ]
 
     def invoke(self, command):
         with redirect_stdout(StringIO()):
@@ -65,6 +68,16 @@ class GuardTests(unittest.TestCase):
         self.assertEqual(self.invoke("clear"), 0)
         self.assertEqual(self.writes, [{m.USER: []}])
         self.assertEqual(self.layers[m.SYSTEM], GOAL)
+
+    def test_function_row_survives_modifier_changes(self):
+        row = [{"Src": k, "Dst": 0xC000000E9} for k in sorted(m.ROW)]
+        self.layers[m.USER] = row
+        self.assertEqual(self.invoke("apply"), 0)
+        self.assertEqual(m.pairs(self.layers[m.USER]), {**m.EXPECTED, **m.pairs(row)})
+        self.layers[m.SYSTEM] = GOAL
+        self.assertEqual(self.invoke("clear"), 0)
+        self.assertEqual(self.layers[m.USER], row)
+        self.assertEqual(self.invoke("doctor"), 0)
 
     def test_custom_maps_are_preserved(self):
         for system, user in [(OTHER, []), ([], OTHER), (GOAL, OTHER), (OTHER, GOAL)]:

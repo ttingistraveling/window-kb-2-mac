@@ -5,6 +5,7 @@
 | 模块 | 功能 | 作用范围 |
 | --- | --- | --- |
 | [Modifiers](scripts/modifiers.zsh) | 将 Win、Alt 和右 Ctrl 调整为 Mac 底排顺序 | 指定 USB 键盘型号 |
+| [Function Keys](scripts/function_keys.py) | 用 F1–F12 控制亮度、音量和其他 Mac 功能 | 指定 USB 键盘型号 |
 | [ExternalCtrlTap](ExternalCtrlTap/main.m) | 单独轻按左 Ctrl（≤ 250 毫秒）切换 ABC 和简体拼音，长按和组合键保留 Control | 指定 USB 键盘型号 |
 | [NumPilot](NumPilot/main.m) | 八方向移动、加速、点击、拖动和滚动 | 所有发送相同小键盘键码的设备 |
 
@@ -38,6 +39,29 @@ make run
 
 **可选登录启动**　运行 `scripts/login.zsh enable` 将两个应用加入下次登录启动。请保留项目所在路径。运行 `scripts/login.zsh disable` 取消后续启动。此功能不自动改键。
 
+## F1–F12 功能键
+
+脚本从 Mac 内置键盘读取整排功能键配置，应用于指定的 USB 键盘。直接按 F 键即可触发。下表是本项目测试机的布局，实际功能随内置键盘和系统设置而定。
+
+| 键位 | 功能 | 键位 | 功能 |
+| --- | --- | --- | --- |
+| F1 / F2 | 降低 / 提高亮度 | F7 / F8 / F9 | 上一首 / 播放或暂停 / 下一首 |
+| F3 / F4 | 调度中心 / 聚焦搜索 | F10 | 静音 |
+| F5 / F6 | 听写 / 勿扰模式 | F11 / F12 | 降低 / 提高音量 |
+
+在项目根目录运行以下命令。只有 `apply` 会应用映射，`show` 只读检查。
+
+```sh
+python3 -B scripts/function_keys.py show
+python3 -B scripts/function_keys.py apply
+```
+
+需要在登录和重新连接键盘时自动恢复，可运行 `make function-watch && scripts/function_login.zsh enable`。这项设置从下次登录生效，独立于两个应用的登录项。后台程序仅监听设备连接通知。程序、脚本副本和运行日志位于 `~/Library/Application Support/WindowKBFunctionKeys`。升级副本时先禁用再启用。
+
+要恢复普通 F 键，先运行 `scripts/function_login.zsh disable` 并重新登录以停止后台程序，再运行 `python3 -B scripts/function_keys.py clear`。若从未启用自动恢复，直接执行清除命令即可。
+
+功能键脚本保留其他临时键位。若已有不同的 F 键配置、内置键盘缺少完整配置或匹配的外接键盘数量不等于一，脚本会停止。修饰键的 `apply` 和 `clear` 也会保留独立的功能键映射。使用其他型号时，同步修改 `scripts/function_keys.py` 和 `scripts/function_watch.m` 中的 VendorID、ProductID，再重新构建和安装。
+
 ## 外接键盘映射
 
 | 实体键 | 左 Ctrl | Fn | Win | 左 Alt | 空格 | 右 Alt | 右 Ctrl |
@@ -58,7 +82,7 @@ make run
 | 存在不同映射 | 脚本会停止写入。检查系统设置里的修饰键和 `scripts/modifiers.zsh show` 输出，先备份自定义配置。 |
 | 设备数量或映射信息无法确认 | 检查连接、设备型号和系统是否支持 `hidutil list --ndjson` 及 `hidutil dump services -f xml`。 |
 
-`show` 只显示临时层（UserKeyMapping）。`doctor` 同时检查系统层（HIDKeyboardModifierMappingPairs）。脚本不修改系统长期设置。仅当临时层完整匹配项目配置且系统层无冲突时，`clear` 才会清除临时映射。修改后再运行 `doctor`，用左 Alt + Tab 和右 Alt + Tab 分别验证应用切换。
+`show` 只显示临时层（UserKeyMapping）。`doctor` 同时检查系统层（HIDKeyboardModifierMappingPairs）。脚本不修改系统长期设置。仅当临时层中除 F1–F12 以外的映射完整匹配项目配置且系统层无冲突时，`clear` 才会清除临时映射。修改后再运行 `doctor`，用左 Alt + Tab 和右 Alt + Tab 分别验证应用切换。
 
 ## 隐私、验证与退出
 
